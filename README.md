@@ -1,471 +1,183 @@
-# ClientDesk LeadFinder
+# LeadFinder
 
-> A professional console tool for finding and enriching high-quality
-> small-business leads — quality over volume.
+**English** · [Українська](#leadfinder-українська)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/Python-3.9%2B-blue.svg)](https://www.python.org/)
-[![Tests](https://img.shields.io/badge/tests-passing-brightgreen.svg)](tests)
+<p align="center">
+  <img src="assets/demo.png" width="820" alt="LeadFinder interactive run"/>
+</p>
 
-**Language / Мова:** [English](#english) · [Українська](#українська)
+<p align="center">
+  <sub>One plain-language request → a planned multi-source search → a scored, constraint-filtered list of real local businesses, exported to Excel / CSV / JSON.</sub>
+</p>
 
----
+**LeadFinder is a command-line lead-generation engine for local businesses.** You type what you want in plain language — *"barbershops in Lviv with an Instagram and a phone for booking"* — and it turns that into concrete search queries, runs them across Google Maps, the local pack and organic results, deduplicates and enriches every hit with real contacts, scores each one for relevance, hard-filters against your exact requirements, and exports a clean Excel / CSV / JSON sheet of businesses you can actually reach.
 
-## English
+No forms, no query-building, no dashboard to learn: one request in, a ranked list of real prospects out. An LLM does the planning and ranking; deterministic code guarantees the result — quality over volume, and never a fabricated lead.
 
-ClientDesk LeadFinder finds and enriches leads for the ClientDesk service — a
-Telegram administrator that collects inbound requests, asks clarifying questions,
-forwards ready requests to a manager, and saves them to a table or CRM.
+## Why this project is interesting
 
-The pipeline is built for **quality, not volume**: it produces a shorter list of
-stronger leads instead of a large, noisy scrape.
+The hard part of a scraper isn't hitting an API — it's turning a vague human request into precise queries, then *guaranteeing* the results actually match what was asked. LeadFinder uses the LLM as a planner and a ranker, but never lets it be the source of truth. The design in [`app/services/ai_query_planner.py`](app/services/ai_query_planner.py), [`app/services/relevance_filter.py`](app/services/relevance_filter.py) and [`app/services/constraint_filter.py`](app/services/constraint_filter.py) reflects that:
 
-### How the search works
+- **Plain language → an executable search plan.** [`AIQueryPlanner.plan()`](app/services/ai_query_planner.py) turns a free-form goal into a typed `SearchPlan`: a normalized niche, ready-to-run queries for Maps / local / organic, positive and negative keywords, and a structured set of hard constraints — all via `response_format={"type": "json_object"}` so control flow branches on a schema, not on parsed prose.
+- **The model proposes, the code disposes.** Requirements like *has Instagram*, *no website*, *rating ≥ 4.7*, *"private, not chains"* are extracted in [`extract_constraints_from_text`](app/services/constraints.py) and enforced deterministically in [`ConstraintFilter.apply`](app/services/constraint_filter.py). The model can rank a lead highly, but if it violates a checkable constraint it is dropped in code — a hard requirement cannot be overridden.
+- **Relevance scoring that doesn't silently degrade.** [`RelevanceFilter`](app/services/relevance_filter.py) scores leads in batches of 12. This is deliberate: a single call over 60–80 leads overflowed the JSON token budget, the parse failed, and scoring silently fell back to keyword matching. Batching keeps every response parseable and every lead judged against the user's verbatim request.
+- **A multi-source pipeline with real dedup.** [`SearchService.run`](app/services/search_service.py) fans out across Maps, the local pack and organic search, then [`DedupService`](app/services/dedup_service.py) merges duplicates by phone, website, Maps URL and fuzzy name + city — so the same business found three ways collapses into one enriched record.
+- **Polite and resilient by design, not evasive.** [`WebsiteFetcher`](app/integrations/website_fetcher.py) uses realistic headers with User-Agent rotation, gzip, a rate-limit between requests and retries with backoff; [`SerpApiClient`](app/integrations/serpapi_client.py) is the sanctioned path to Google data. No CAPTCHA solving, no ban-evasion proxies, no browser automation — robustness, not abuse.
+- **Everything has a deterministic fallback.** No `OPENAI_API_KEY`? The planner falls back to strong query templates, relevance to keyword scoring, constraints to regex extraction. The pipeline never crashes and never fabricates: real sources never return mock data, and a run with no matches writes a status file instead of a fake result.
 
-1. **Query planner** — reads your goal in plain language (for example,
-   *"dental clinics that need a booking bot"*) and builds a normalized niche,
-   ready-to-run queries for Google Maps, the local pack, and organic search, plus
-   positive/negative keywords.
-2. **Relevance filter** — scores every lead 0–10 against your exact goal and
-   drops noise (marketplaces, job posts, government, wrong niche). Scoring runs
-   in small batches so responses always fit the token budget.
-3. **Hard constraints** — checkable requirements are extracted from your request
-   (has Instagram/Telegram/phone, no website, rating ≥ 4.7, "private, not
-   chains") and are **guaranteed in code**, not just requested from the model.
-   If nothing matches every constraint, the best-by-relevance leads are shown.
-4. **Scoring** — each lead is scored as a ClientDesk prospect (respects your
-   `--intent`).
+## Features
 
-Up to **100 leads per run**. Without `OPENAI_API_KEY`, everything still works via
-deterministic fallbacks (templates + keyword matching), so the pipeline never
-crashes.
+- **Natural-language search** — describe the ideal client; the planner infers niche, city and queries.
+- **Six real sources** — Google Maps, Google local pack, organic search, single-domain crawl (`site:` + direct contact scraping), a combined pipeline, and an offline mock mode.
+- **Hard-requirement filtering** — Instagram / Telegram / phone / email present, website required or excluded, minimum rating and review count, exclude chains.
+- **Contact enrichment** — visits business sites and extracts emails, phones, Instagram, Telegram, Facebook and contact pages.
+- **Lead scoring** — each business is scored 0–10 as a prospect, with a short reason.
+- **Clean exports** — formatted `.xlsx` (wide columns, filters, hyperlinks), plus `.csv` and `.json`.
+- **Up to 100 leads per run**, sorted by relevance, then by score.
 
-### Search modes
+## Tech stack
 
-| Source | Description |
-| --- | --- |
-| `google_maps` | Google Maps businesses via SerpApi (phones, addresses, ratings). |
-| `local_search` | Google local pack via SerpApi. |
-| `interest` | Natural-language search: describe the client in words; the planner turns it into queries and runs maps + local + organic together. |
-| `specific_site` | Search inside one domain via `site:` queries plus a polite direct crawl for contacts. |
-| `search_engine` | Google organic results via SerpApi. |
-| `full_pipeline` | Maps + local + organic together. |
-| `manual_csv` | Enriches `data/input/leads.csv`. |
-| `freelance` | Placeholder opportunity source (no auto-replies). |
-| `mock` | Realistic sample data, no network — always works. |
+- Python 3.9+ with typed [pydantic](https://docs.pydantic.dev/) v2 models
+- [OpenAI API](https://platform.openai.com/) (`gpt-4.1-mini`, JSON mode) for planning, relevance and scoring
+- [SerpApi](https://serpapi.com/) for Google Maps / local / organic data
+- `openpyxl` for Excel export (with a pure-stdlib fallback), `rich` for console output
+- `pytest` — 34 unit tests covering the planner, relevance, constraints, dedup and export
 
-Real sources never fall back to fake mock data. If no real leads are found, no
-CSV/XLSX/JSON is written and a status file explains why.
-
-### Install
-
-Python **3.9+** is supported (the code avoids 3.10-only typing syntax).
-
-```bash
-python -m venv .venv
-.venv\Scripts\activate        # Windows
-# source .venv/bin/activate   # macOS / Linux
-pip install -r requirements.txt
-```
-
-If `python` is not available, use the Python launcher (`py`) or your IDE
-interpreter.
-
-### Configure
-
-Copy `.env.example` to `.env` and fill keys only when you need real APIs:
-
-```env
-OPENAI_API_KEY=your_openai_api_key
-SERPAPI_API_KEY=your_serpapi_key
-OPENAI_MODEL=gpt-4.1-mini
-DEFAULT_LIMIT=50
-OUTPUT_DIR=data/output
-REQUEST_TIMEOUT=10
-MAX_SITE_PAGES=5
-DEEP_ANALYSIS_ENABLED=true
-
-AI_PLANNER_ENABLED=true
-AI_RELEVANCE_ENABLED=true
-AI_MAX_QUERIES=8
-AI_TEMPERATURE=0.2
-MIN_RELEVANCE=4
-
-REQUEST_DELAY=0.4
-COUNTRY_CODE=ua
-```
-
-Without API keys the project still works through mock and fallback logic.
-
-### Interactive mode
-
-```bash
-python main.py
-```
-
-```text
-SEARCH:
-1. Google Maps (phones, addresses, ratings)
-2. Local search (Google local pack)
-3. Search by interests — describe the client in words
-4. Search a specific site (enter a domain)
-5. Search-engine websites (organic)
-6. Full pipeline (all sources together)
-EXTRA:
-7. Manual CSV enrichment
-8. Test mode (mock, no API)
-9. Exit
-```
-
-### CLI examples
-
-Test mode without API keys (always works):
-
-```bash
-python main.py --source mock --city "Kyiv" --niche "phone repair" --limit 10
-```
-
-Search by interests (niche and city are inferred automatically):
-
-```bash
-python main.py --source interest --city "Lviv" \
-  --interests "barbershops that need an online booking bot" --limit 20 --lang ua
-```
-
-Google Maps with a specific goal:
-
-```bash
-python main.py --source google_maps --city "Kyiv" --niche "clinics" \
-  --intent "need appointment automation" --limit 25 --depth deep
-```
-
-Local search:
-
-```bash
-python main.py --source local_search --city "Kyiv" --niche "car service" --limit 30
-```
-
-Specific site (`site:` search + direct contact crawl):
-
-```bash
-python main.py --source specific_site --site "example.com" --niche "dentistry" --limit 20
-```
-
-### Manual CSV enrichment
-
-Put `data/input/leads.csv` with columns:
-
-```text
-name, website, phone, instagram, telegram, city, niche
-```
-
-Then run:
-
-```bash
-python main.py --source manual_csv --limit 50 --depth normal
-```
-
-### Output
-
-Results are written to `data/output/`:
-
-- `.xlsx` — main file for Excel: wide columns, filters, wrapped text.
-- `.csv` — technical backup for importing into other tools.
-- `.json` — technical copy for data review.
-
-`LAST_RESULT.*` are quick-access copies of the latest run. `logs/leadfinder.log`
-is a diagnostic log, not a result.
-
-CSV columns:
-
-```text
-data_origin, name, city, niche, contact_action, contact_channel, contact_value,
-website, instagram, telegram, email, google_maps_url, address, rating,
-reviews_count, relevance, lead_score, lead_quality, source, status
-```
-
-The `relevance` column (0–10) shows how well a lead matches your goal; leads are
-sorted by relevance first, then by lead score. If `data_origin = test`, the row
-is sample data — do not contact it. Real leads have `data_origin = real`.
-
-### Responsible scraping
-
-Instead of breaking CAPTCHAs or evading anti-bot systems (against terms of
-service and unlawful), the tool does **robust, polite collection**: the official
-SerpApi for Google data, realistic headers and User-Agent rotation, gzip support,
-a delay between requests (rate-limit), and retries with backoff. CAPTCHA solving,
-ban-evasion proxies, and browser automation for spam are **deliberately not
-implemented**.
-
-### Not implemented (by design)
-
-- No auto-sending or mass outreach.
-- No Instagram login.
-- No CAPTCHA bypass / anti-bot evasion / ban-evasion proxies.
-- No browser automation for spam.
-- No web UI or SaaS layer.
-
-### Project structure
+## Project structure
 
 ```text
 LeadFinder/
 ├── app/
-│   ├── integrations/   # OpenAI client, SerpApi client, website fetcher
-│   ├── models/         # pydantic data models
+│   ├── integrations/   # OpenAI client, SerpApi client, polite website fetcher
+│   ├── models/         # pydantic models (SearchQuery, RawLead, EnrichedLead)
 │   ├── services/       # planner, relevance, constraints, scoring, dedup, export
-│   ├── sources/        # google_maps, local, interest, specific_site, ...
+│   ├── sources/        # google_maps, local_search, interest, specific_site, ...
 │   └── utils/          # logging, validators, text cleaning
 ├── config/             # settings loaded from .env
-├── data/
-│   ├── input/          # manual CSV input
-│   └── output/         # generated CSV / JSON / XLSX
+├── data/output/        # generated CSV / JSON / XLSX
 ├── tests/              # unit tests
-├── main.py             # console entry point
-└── requirements.txt
+└── main.py             # console entry point
 ```
 
-### Tech stack
-
-Python 3.9+ · pydantic v2 · SerpApi · OpenAI · openpyxl (optional) · rich
-(optional) · pytest.
-
-### Running tests
-
-```bash
-python -m pytest -q
-```
-
-### License
-
-Released under the [MIT License](LICENSE) — © 2026 Oleksii Pometun.
-
----
-
-## Українська
-
-ClientDesk LeadFinder шукає та збагачує ліди для сервісу ClientDesk — це
-Telegram-адміністратор, який приймає вхідні звернення, ставить уточнюючі
-питання, передає готові заявки менеджеру та зберігає їх у таблицю або CRM.
-
-Пайплайн побудований на **якості, а не кількості**: він дає коротший список
-сильніших лідів замість великого «шумного» скрапу.
-
-### Як працює пошук
-
-1. **Планувальник запитів** — читає вашу мету звичайними словами (наприклад,
-   *«стоматології, яким потрібен бот для запису»*) і сам будує нормалізовану
-   нішу, готові запити для Google Maps, локального пакета й organic-видачі, а
-   також позитивні/негативні ключові слова.
-2. **Фільтр релевантності** — оцінює кожен лід 0–10 за відповідністю саме вашій
-   меті й відкидає сміття (маркетплейси, вакансії, держустанови, не ту нішу).
-   Оцінка йде батчами, щоб відповідь завжди вкладалась у ліміт токенів.
-3. **Жорсткі умови** — з вашого запиту витягуються конкретні вимоги (є
-   Instagram/Telegram/телефон, без сайту, рейтинг ≥ 4.7, «приватні, не мережі»)
-   і **гарантовано виконуються у коді**, а не лише просяться в моделі. Якщо під
-   усі умови нічого не підходить — показуються найкращі за релевантністю.
-4. **Скоринг** — кожен лід оцінюється як потенційний клієнт ClientDesk (враховує
-   вашу мету `--intent`).
-
-За один запуск — **максимум 100 лідів**. Без `OPENAI_API_KEY` усе працює на
-детермінованих фолбеках (шаблони + збіг ключових слів), тому пайплайн ніколи не
-падає.
-
-### Режими пошуку
-
-| Джерело | Опис |
-| --- | --- |
-| `google_maps` | Бізнеси з Google Maps через SerpApi (телефони, адреси, рейтинги). |
-| `local_search` | Локальний пакет Google через SerpApi. |
-| `interest` | Пошук звичайними словами: опишіть клієнта — планувальник побудує запити й запустить maps + local + organic разом. |
-| `specific_site` | Пошук усередині одного домену через `site:` + ввічливий прямий обхід контактів. |
-| `search_engine` | Organic-видача Google через SerpApi. |
-| `full_pipeline` | Maps + local + organic разом. |
-| `manual_csv` | Збагачує `data/input/leads.csv`. |
-| `freelance` | Заглушка джерела можливостей (без авто-відповідей). |
-| `mock` | Реалістичні тестові дані без мережі — працює завжди. |
-
-Реальні джерела ніколи не підставляють фейкові mock-дані. Якщо реальних лідів
-немає — CSV/XLSX/JSON не створюється, а статус-файл пояснює причину.
-
-### Встановлення
-
-Підтримується Python **3.9+** (код уникає синтаксису типізації лише для 3.10+).
+## Running locally
 
 ```bash
 python -m venv .venv
-.venv\Scripts\activate        # Windows
-# source .venv/bin/activate   # macOS / Linux
+.venv\Scripts\activate        # Windows  ·  source .venv/bin/activate on macOS / Linux
 pip install -r requirements.txt
 ```
 
-Якщо команда `python` недоступна — використайте лаунчер `py` або інтерпретатор
-вашої IDE.
-
-### Налаштування
-
-Скопіюйте `.env.example` у `.env` і заповніть ключі лише коли потрібні реальні
-API:
+Copy `.env.example` to `.env` and add keys (optional — the tool runs offline without them):
 
 ```env
-OPENAI_API_KEY=ваш_ключ_openai
-SERPAPI_API_KEY=ваш_ключ_serpapi
-OPENAI_MODEL=gpt-4.1-mini
-DEFAULT_LIMIT=50
-OUTPUT_DIR=data/output
-REQUEST_TIMEOUT=10
-MAX_SITE_PAGES=5
-DEEP_ANALYSIS_ENABLED=true
-
-AI_PLANNER_ENABLED=true
-AI_RELEVANCE_ENABLED=true
-AI_MAX_QUERIES=8
-AI_TEMPERATURE=0.2
-MIN_RELEVANCE=4
-
-REQUEST_DELAY=0.4
-COUNTRY_CODE=ua
+OPENAI_API_KEY=...
+SERPAPI_API_KEY=...
 ```
 
-Без ключів проєкт усе одно працює через mock і фолбек-логіку.
-
-### Інтерактивний режим
+Run it — interactive menu, or a single command:
 
 ```bash
-python main.py
+python main.py                                   # interactive menu
+python main.py --source mock --city "Kyiv" --niche "phone repair" --limit 10
+python main.py --source interest --city "Lviv" \
+  --interests "barbershops that need an online booking bot" --limit 20
 ```
 
-```text
-ПОШУК:
-1. Google Maps (телефони, адреси, рейтинги)
-2. Локальний пошук (місцевий пакет Google)
-3. Пошук по інтересах — опишіть клієнта словами
-4. Пошук по конкретному сайту (введіть домен)
-5. Пошукова видача сайтів (organic)
-6. Повний пайплайн (усі джерела разом)
-ДОДАТКОВО:
-7. Збагачення CSV вручну
-8. Тестовий режим (mock, без API)
-9. Вийти
-```
+Results land in `data/output/` as `.xlsx`, `.csv` and `.json`.
 
-### Приклади CLI
+## License
 
-Тестовий режим без ключів (працює завжди):
+MIT © 2026 Oleksii Pometun
 
-```bash
-python main.py --source mock --city "Київ" --niche "ремонт телефонів" --limit 10
-```
+---
 
-Пошук по інтересах (нішу й місто визначить сам):
+# LeadFinder (Українська)
 
-```bash
-python main.py --source interest --city "Львів" \
-  --interests "барбершопи, яким потрібен бот для онлайн запису" --limit 20 --lang ua
-```
+[English](#leadfinder) · **Українська**
 
-Google Maps з уточненою метою:
+<p align="center">
+  <img src="assets/demo.png" width="820" alt="Запуск LeadFinder"/>
+</p>
 
-```bash
-python main.py --source google_maps --city "Київ" --niche "клініки" \
-  --intent "потрібна автоматизація запису пацієнтів" --limit 25 --depth deep
-```
+<p align="center">
+  <sub>Один запит звичайними словами → спланований пошук по кількох джерелах → оцінений і відфільтрований за умовами список реальних локальних бізнесів, експорт у Excel / CSV / JSON.</sub>
+</p>
 
-Локальний пошук:
+**LeadFinder — це консольний рушій для пошуку лідів серед локальних бізнесів.** Ви пишете, кого шукаєте, звичайними словами — *«барбершопи у Львові з Instagram і телефоном для запису»* — і він перетворює це на конкретні пошукові запити, запускає їх по Google Maps, локальному пакету й organic-видачі, зливає дублікати й збагачує кожен результат реальними контактами, оцінює за релевантністю, жорстко фільтрує за вашими вимогами й експортує чисту таблицю Excel / CSV / JSON із бізнесами, до яких справді можна достукатися.
 
-```bash
-python main.py --source local_search --city "Київ" --niche "автосервіс" --limit 30
-```
+Жодних форм, ручного складання запитів чи дашбордів: один запит на вході — ранжований список реальних потенційних клієнтів на виході. LLM планує й ранжує; детермінований код гарантує результат — якість замість кількості й жодного вигаданого ліда.
 
-Пошук по конкретному сайту (`site:` + прямий обхід контактів):
+## Чому цей проєкт цікавий
 
-```bash
-python main.py --source specific_site --site "example.com" --niche "стоматологія" --limit 20
-```
+Складне у парсері — не виклик API, а перетворення розмитого людського запиту на точні пошукові запити й **гарантія**, що результати справді відповідають проханому. LeadFinder використовує LLM як планувальник і ранжувальник, але ніколи не робить його джерелом істини. Логіка у [`app/services/ai_query_planner.py`](app/services/ai_query_planner.py), [`app/services/relevance_filter.py`](app/services/relevance_filter.py) та [`app/services/constraint_filter.py`](app/services/constraint_filter.py) відображає це:
 
-### Збагачення CSV вручну
+- **Звичайні слова → готовий план пошуку.** [`AIQueryPlanner.plan()`](app/services/ai_query_planner.py) перетворює вільну мету на типізований `SearchPlan`: нормалізовану нішу, готові запити для Maps / local / organic, позитивні та негативні ключові слова й структурований набір жорстких умов — усе через `response_format={"type": "json_object"}`, тож потік керування розгалужується за схемою, а не за розбором тексту.
+- **Модель пропонує, код вирішує.** Вимоги на кшталт *є Instagram*, *без сайту*, *рейтинг ≥ 4.7*, *«приватні, не мережі»* витягуються у [`extract_constraints_from_text`](app/services/constraints.py) і детерміновано застосовуються у [`ConstraintFilter.apply`](app/services/constraint_filter.py). Модель може оцінити лід високо, але якщо він порушує перевірювану умову — його відкидає код. Жорстку вимогу неможливо обійти.
+- **Оцінка релевантності, яка не деградує тихо.** [`RelevanceFilter`](app/services/relevance_filter.py) оцінює ліди батчами по 12. Це свідомо: один виклик на 60–80 лідів переповнював ліміт токенів у JSON, розбір падав, і оцінка тихо відкочувалась до збігу ключових слів. Батчі роблять кожну відповідь придатною до розбору, а кожен лід — оціненим за дослівним запитом користувача.
+- **Пайплайн із кількох джерел і справжній дедуп.** [`SearchService.run`](app/services/search_service.py) розгортає пошук по Maps, локальному пакету й organic, а [`DedupService`](app/services/dedup_service.py) зливає дублікати за телефоном, сайтом, Maps-URL і нечітким збігом назви + міста — тож один бізнес, знайдений трьома шляхами, стає єдиним збагаченим записом.
+- **Ввічливо й стійко за задумом, а не через обхід.** [`WebsiteFetcher`](app/integrations/website_fetcher.py) використовує реалістичні заголовки з ротацією User-Agent, gzip, паузу між запитами й повтори з backoff; [`SerpApiClient`](app/integrations/serpapi_client.py) — офіційний шлях до даних Google. Жодного розв'язування CAPTCHA, проксі для обходу банів чи браузерної автоматизації — надійність, а не зловживання.
+- **Усе має детермінований фолбек.** Немає `OPENAI_API_KEY`? Планувальник відкочується до шаблонів запитів, релевантність — до збігу ключових слів, умови — до regex-витягання. Пайплайн ніколи не падає й нічого не вигадує: реальні джерела ніколи не повертають mock-дані, а запуск без збігів пише статус-файл замість фейкового результату.
 
-Покладіть `data/input/leads.csv` з колонками:
+## Можливості
 
-```text
-name, website, phone, instagram, telegram, city, niche
-```
+- **Пошук звичайними словами** — опишіть ідеального клієнта; планувальник сам виведе нішу, місто й запити.
+- **Шість реальних джерел** — Google Maps, локальний пакет Google, organic-видача, обхід одного домену (`site:` + прямий збір контактів), об'єднаний пайплайн і офлайн mock-режим.
+- **Фільтр за жорсткими умовами** — наявність Instagram / Telegram / телефону / email, сайт обов'язковий чи виключений, мінімальний рейтинг і кількість відгуків, виключення мереж.
+- **Збагачення контактами** — відвідує сайти бізнесів і витягує email, телефони, Instagram, Telegram, Facebook і сторінки контактів.
+- **Скоринг лідів** — кожен бізнес оцінюється 0–10 як потенційний клієнт із коротким поясненням.
+- **Чистий експорт** — форматований `.xlsx` (широкі колонки, фільтри, гіперпосилання), а також `.csv` і `.json`.
+- **До 100 лідів за запуск**, відсортованих за релевантністю, потім за оцінкою.
 
-Потім запустіть:
+## Технології
 
-```bash
-python main.py --source manual_csv --limit 50 --depth normal
-```
+- Python 3.9+ із типізованими моделями [pydantic](https://docs.pydantic.dev/) v2
+- [OpenAI API](https://platform.openai.com/) (`gpt-4.1-mini`, JSON-режим) для планування, релевантності й скорингу
+- [SerpApi](https://serpapi.com/) для даних Google Maps / local / organic
+- `openpyxl` для експорту в Excel (з фолбеком лише на стандартну бібліотеку), `rich` для консолі
+- `pytest` — 34 юніт-тести на планувальник, релевантність, умови, дедуп та експорт
 
-### Результат
-
-Файли створюються в `data/output/`:
-
-- `.xlsx` — головний файл для Excel: широкі колонки, фільтри, перенос тексту.
-- `.csv` — технічний резерв для імпорту в інші інструменти.
-- `.json` — технічна копія для перевірки даних.
-
-`LAST_RESULT.*` — швидкі копії останнього запуску. `logs/leadfinder.log` — це
-технічний журнал, а не результат.
-
-Колонки CSV:
-
-```text
-data_origin, name, city, niche, contact_action, contact_channel, contact_value,
-website, instagram, telegram, email, google_maps_url, address, rating,
-reviews_count, relevance, lead_score, lead_quality, source, status
-```
-
-Колонка `relevance` (0–10) показує, наскільки лід відповідає вашій меті; ліди
-сортуються спершу за релевантністю, потім за оцінкою. Якщо `data_origin = test`
-— це тестовий рядок, по ньому не контактувати. Реальні ліди мають
-`data_origin = real`.
-
-### Відповідальний збір даних
-
-Замість зламу CAPTCHA чи обходу антибот-систем (це проти правил сервісів і
-незаконно) зроблено **надійний та ввічливий збір**: офіційний SerpApi для даних
-Google, реалістичні заголовки й ротація User-Agent, підтримка gzip, пауза між
-запитами (rate-limit) і повтори з backoff. Розв'язувач CAPTCHA, проксі для
-обходу банів і браузерну автоматизацію для спаму **свідомо не реалізовано**.
-
-### Не реалізовано (свідомо)
-
-- Немає авто-розсилки чи масового спаму.
-- Немає входу в Instagram.
-- Немає обходу CAPTCHA / антибот-систем / проксі для обходу банів.
-- Немає браузерної автоматизації для спаму.
-- Немає веб-інтерфейсу чи SaaS-шару.
-
-### Структура проєкту
+## Структура проєкту
 
 ```text
 LeadFinder/
 ├── app/
-│   ├── integrations/   # клієнт OpenAI, клієнт SerpApi, завантажувач сайтів
-│   ├── models/         # моделі даних pydantic
+│   ├── integrations/   # клієнт OpenAI, клієнт SerpApi, ввічливий завантажувач сайтів
+│   ├── models/         # моделі pydantic (SearchQuery, RawLead, EnrichedLead)
 │   ├── services/       # планувальник, релевантність, умови, скоринг, дедуп, експорт
-│   ├── sources/        # google_maps, local, interest, specific_site, ...
+│   ├── sources/        # google_maps, local_search, interest, specific_site, ...
 │   └── utils/          # логування, валідатори, очищення тексту
 ├── config/             # налаштування з .env
-├── data/
-│   ├── input/          # вхідний CSV
-│   └── output/         # згенеровані CSV / JSON / XLSX
+├── data/output/        # згенеровані CSV / JSON / XLSX
 ├── tests/              # юніт-тести
-├── main.py             # консольна точка входу
-└── requirements.txt
+└── main.py             # консольна точка входу
 ```
 
-### Технології
-
-Python 3.9+ · pydantic v2 · SerpApi · OpenAI · openpyxl (опційно) · rich
-(опційно) · pytest.
-
-### Запуск тестів
+## Запуск локально
 
 ```bash
-python -m pytest -q
+python -m venv .venv
+.venv\Scripts\activate        # Windows  ·  source .venv/bin/activate на macOS / Linux
+pip install -r requirements.txt
 ```
 
-### Ліцензія
+Скопіюйте `.env.example` у `.env` і додайте ключі (опційно — без них інструмент працює офлайн):
 
-Проєкт випущено під [ліцензією MIT](LICENSE) — © 2026 Oleksii Pometun.
+```env
+OPENAI_API_KEY=...
+SERPAPI_API_KEY=...
+```
+
+Запуск — інтерактивне меню або одна команда:
+
+```bash
+python main.py                                   # інтерактивне меню
+python main.py --source mock --city "Київ" --niche "ремонт телефонів" --limit 10
+python main.py --source interest --city "Львів" \
+  --interests "барбершопи, яким потрібен бот для онлайн запису" --limit 20
+```
+
+Результати з'являються в `data/output/` як `.xlsx`, `.csv` і `.json`.
+
+## Ліцензія
+
+MIT © 2026 Oleksii Pometun
