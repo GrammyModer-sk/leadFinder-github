@@ -3,10 +3,6 @@
 **English** · [Українська](#leadfinder-українська)
 
 <p align="center">
-  <img src="assets/demo.png" width="820" alt="LeadFinder interactive run"/>
-</p>
-
-<p align="center">
   <sub>One plain-language request → a planned multi-source search → a scored, constraint-filtered list of real local businesses, exported to Excel / CSV / JSON.</sub>
 </p>
 
@@ -94,10 +90,6 @@ MIT © 2026 Oleksii Pometun
 # LeadFinder (Українська)
 
 [English](#leadfinder) · **Українська**
-
-<p align="center">
-  <img src="assets/demo.png" width="820" alt="Запуск LeadFinder"/>
-</p>
 
 <p align="center">
   <sub>Один запит звичайними словами → спланований пошук по кількох джерелах → оцінений і відфільтрований за умовами список реальних локальних бізнесів, експорт у Excel / CSV / JSON.</sub>
