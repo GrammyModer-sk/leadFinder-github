@@ -32,6 +32,24 @@ class ContactExtractorTests(unittest.TestCase):
         self.assertEqual(data["emails"], ["booking@salon.ua"])
         self.assertEqual(data["phones"], ["+380 67 111 22 33"])
 
+    def test_handles_mixed_case_social_and_scheme_links(self) -> None:
+        html = """
+        <a href="MAILTO:contact@salon.ua">Email</a>
+        <a href="TEL:+380671112233">Call</a>
+        <a href="JavaScript:void(0)">Noop</a>
+        <a href="HTTPS://Instagram.com/profix">Instagram</a>
+        <a href="https://T.ME/profix">Telegram</a>
+        <a href="https://Facebook.com/profix">Facebook</a>
+        """
+        data = ContactExtractor().extract(html, "https://salon.ua")
+
+        self.assertEqual(data["emails"], ["contact@salon.ua"])
+        self.assertEqual(data["phones"], ["+380 67 111 22 33"])
+        self.assertEqual(data["instagram"], ["https://Instagram.com/profix"])
+        self.assertEqual(data["telegram"], ["https://T.ME/profix"])
+        self.assertEqual(data["facebook"], ["https://Facebook.com/profix"])
+        self.assertEqual(data["contact_pages"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

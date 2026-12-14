@@ -36,9 +36,9 @@ class ContactExtractor:
             ]
             if phone
         )
-        instagram = self._unique(link for link in links if "instagram.com" in link)
-        telegram = self._unique(link for link in links if "t.me/" in link or "telegram.me/" in link)
-        facebook = self._unique(link for link in links if "facebook.com" in link or "fb.com" in link)
+        instagram = self._unique(link for link in links if "instagram.com" in link.lower())
+        telegram = self._unique(link for link in links if "t.me/" in link.lower() or "telegram.me/" in link.lower())
+        facebook = self._unique(link for link in links if "facebook.com" in link.lower() or "fb.com" in link.lower())
         contact_pages = self._unique(
             link
             for link in links
@@ -78,7 +78,7 @@ class ContactExtractor:
     def _links(self, hrefs: list[str], base_url: Optional[str]) -> list[str]:
         links: list[str] = []
         for href in hrefs:
-            if not href or href.startswith(("mailto:", "tel:", "javascript:")):
+            if not href or href.lower().startswith(("mailto:", "tel:", "javascript:")):
                 continue
             links.append(urljoin(base_url, href) if base_url else href)
         return self._unique(links)
