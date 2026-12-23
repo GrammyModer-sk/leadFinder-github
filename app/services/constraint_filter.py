@@ -1,8 +1,8 @@
 """Deterministic enforcement of hard requirements on leads.
 
 Checks structured fields (Instagram/Telegram/phone/email/website/rating/reviews)
-in code so requirements are always obeyed. If enforcing would remove every lead,
-the caller can relax so the run is never silently empty.
+in code so requirements are always obeyed. If enforcing removes every lead, the
+caller reports an empty result instead of exporting leads that violate the request.
 """
 
 from __future__ import annotations

@@ -18,6 +18,36 @@ class DedupServiceTests(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0].website, "https://example.com")
 
+    def test_deduplicates_maps_url_regardless_of_query_string(self) -> None:
+        leads = [
+            RawLead(
+                name="Alpha",
+                city="Київ",
+                google_maps_url="https://www.google.com/maps/place/Alpha?hl=ru",
+                source="google_maps",
+            ),
+            RawLead(
+                name="Beta",
+                city="Київ",
+                google_maps_url="https://www.google.com/maps/place/Alpha/",
+                source="local_search",
+            ),
+        ]
+
+        result = DedupService().deduplicate(leads)
+
+        self.assertEqual(len(result), 1)
+
+    def test_does_not_fuzzy_merge_leads_without_city(self) -> None:
+        leads = [
+            RawLead(name="ProFix", source="google_maps"),
+            RawLead(name="ProFix", source="local_search"),
+        ]
+
+        result = DedupService().deduplicate(leads)
+
+        self.assertEqual(len(result), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

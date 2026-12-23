@@ -7,6 +7,7 @@ from app.models.lead import SearchQuery
 from app.services.ai_query_planner import SearchPlan
 from app.sources.interest_source import InterestSource
 from app.sources.local_search_source import LocalSearchSource
+from app.sources.manual_csv_source import ManualCsvSource
 from app.sources.specific_site_source import SpecificSiteSource
 
 
@@ -43,6 +44,14 @@ class NewSourcesTests(unittest.TestCase):
         source = SpecificSiteSource(serpapi_client=_no_key_client())
         self.assertEqual(source._domain("https://www.Example.com/x"), "example.com")
         self.assertEqual(source._domain("test.org"), "test.org")
+
+    def test_manual_csv_reports_missing_file(self) -> None:
+        source = ManualCsvSource()
+
+        leads = source.search(SearchQuery(source="manual_csv", input_csv="data/input/does_not_exist.csv"))
+
+        self.assertEqual(leads, [])
+        self.assertIn("не знайдено", source.error_message)
 
 
 if __name__ == "__main__":
