@@ -26,13 +26,13 @@ class DedupService:
     def _find_duplicate(self, unique: list[RawLead], lead: RawLead) -> Optional[int]:
         phone = normalize_phone(lead.phone)
         website = normalize_url(lead.website)
-        maps_url = lead.google_maps_url
+        maps_url = normalize_url(lead.google_maps_url)
         for index, existing in enumerate(unique):
             if phone and phone == normalize_phone(existing.phone):
                 return index
             if website and website == normalize_url(existing.website):
                 return index
-            if maps_url and maps_url == existing.google_maps_url:
+            if maps_url and maps_url == normalize_url(existing.google_maps_url):
                 return index
             if self._same_name_city(existing, lead):
                 return index
@@ -41,7 +41,7 @@ class DedupService:
     def _same_name_city(self, left: RawLead, right: RawLead) -> bool:
         left_city = clean_text(left.city).lower()
         right_city = clean_text(right.city).lower()
-        if left_city and right_city and left_city != right_city:
+        if not left_city or not right_city or left_city != right_city:
             return False
         left_name = clean_text(left.name).lower()
         right_name = clean_text(right.name).lower()

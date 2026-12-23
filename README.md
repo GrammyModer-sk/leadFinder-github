@@ -37,7 +37,7 @@ The hard part of a scraper isn't hitting an API — it's turning a vague human r
 - [OpenAI API](https://platform.openai.com/) (`gpt-4.1-mini`, JSON mode) for planning, relevance and scoring
 - [SerpApi](https://serpapi.com/) for Google Maps / local / organic data
 - `openpyxl` for Excel export (with a pure-stdlib fallback), `rich` for console output
-- `pytest` — 34 unit tests covering the planner, relevance, constraints, dedup and export
+- `unittest` / `pytest` — 40 unit tests covering the planner, relevance, constraints, dedup and export
 
 ## Project structure
 
@@ -126,7 +126,7 @@ MIT © 2026 Oleksii Pometun
 - [OpenAI API](https://platform.openai.com/) (`gpt-4.1-mini`, JSON-режим) для планування, релевантності й скорингу
 - [SerpApi](https://serpapi.com/) для даних Google Maps / local / organic
 - `openpyxl` для експорту в Excel (з фолбеком лише на стандартну бібліотеку), `rich` для консолі
-- `pytest` — 34 юніт-тести на планувальник, релевантність, умови, дедуп та експорт
+- `unittest` / `pytest` — 40 юніт-тестів на планувальник, релевантність, умови, дедуп та експорт
 
 ## Структура проєкту
 

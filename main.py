@@ -30,7 +30,8 @@ SOURCE_MENU = {
     "6": "full_pipeline",
     "7": "manual_csv",
     "8": "mock",
-    "9": "exit",
+    "9": "freelance",
+    "10": "exit",
 }
 
 SOURCE_LABELS = {
@@ -152,11 +153,12 @@ def interactive_query(console) -> Optional[SearchQuery]:
     console.print("ДОДАТКОВО:")
     console.print("7. Збагачення CSV вручну")
     console.print("8. Тестовий режим (mock, без API)")
-    console.print("9. Вийти")
+    console.print("9. Моніторинг freelance-можливостей (тестові дані)")
+    console.print("10. Вийти")
     choice = input("Оберіть пункт: ").strip()
     source = SOURCE_MENU.get(choice)
     if source is None:
-        console.print("Невірний вибір. Запусти програму ще раз і обери пункт 1-9.")
+        console.print("Невірний вибір. Запусти програму ще раз і обери пункт 1-10.")
         return None
     if source == "exit":
         return None

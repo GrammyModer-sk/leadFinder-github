@@ -18,10 +18,13 @@ class ManualCsvSource:
     def __init__(self) -> None:
         self.logger = get_logger(__name__)
         self.used_mock = False
+        self.error_message = ""
 
     def search(self, query: SearchQuery) -> list[RawLead]:
+        self.error_message = ""
         path = Path(query.input_csv or settings.input_csv_path)
         if not path.exists():
+            self.error_message = f"CSV-файл не знайдено: {path}"
             self.logger.warning("Manual CSV file was not found: %s", path)
             return []
 

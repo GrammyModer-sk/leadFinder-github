@@ -60,7 +60,6 @@ class PipelineResult:
     plan_summary: str = ""
     constraints_desc: str = ""
     dropped_by_constraints: int = 0
-    constraint_relaxed: bool = False
 
 
 class SearchService:
@@ -143,21 +142,41 @@ class SearchService:
             [item["lead"] for item in ranked], constraints
         )
         dropped_by_constraints = len(dropped_items)
-        constraint_relaxed = False
         if constraints and not kept_items:
-            kept_items = [item["lead"] for item in ranked]
-            constraint_relaxed = True
+            message = (
+                f"Усі знайдені ліди ({dropped_by_constraints}) відсіяно за жорсткими умовами: "
+                f"{constraints_desc}. Файли не створено, щоб не видавати невідповідні ліди за результат. "
+                "Спрости умову або зміни запит."
+            )
+            status_path = self.export_service.write_status(query, message)
+            return PipelineResult(
+                query=query,
+                raw_count=raw_count,
+                deduped_count=len(deduped),
+                enriched_count=0,
+                good_count=0,
+                excellent_count=0,
+                used_mock=used_mock,
+                csv_path=None,
+                json_path=None,
+                xlsx_path=None,
+                exported=False,
+                message=message,
+                status_path=status_path,
+                leads=[],
+                plan_summary=plan_summary,
+                constraints_desc=constraints_desc,
+                dropped_by_constraints=dropped_by_constraints,
+            )
         kept_ids = {id(lead) for lead in kept_items}
         selected = [item for item in ranked if id(item["lead"]) in kept_ids][: query.limit]
 
-        enriched = [self._enrich_lead_safe(item["lead"], query, item) for item in selected]
+        enriched = [self._enrich_lead_safe(item["lead"], query, item, used_mock) for item in selected]
         sorted_leads = self._sort(enriched)
         csv_path, json_path, xlsx_path = self.export_service.export(sorted_leads, query)
         good_count = sum(1 for lead in sorted_leads if lead.lead_quality == "good")
         excellent_count = sum(1 for lead in sorted_leads if lead.lead_quality == "excellent")
         message = "Результат готовий."
-        if constraint_relaxed:
-            message = "Умови надто строгі — показано найкращі за релевантністю (умови не виконані повністю)."
         return PipelineResult(
             query=query,
             raw_count=raw_count,
@@ -176,7 +195,6 @@ class SearchService:
             plan_summary=plan_summary,
             constraints_desc=constraints_desc,
             dropped_by_constraints=dropped_by_constraints,
-            constraint_relaxed=constraint_relaxed,
         )
 
     @staticmethod
@@ -248,7 +266,13 @@ class SearchService:
         """Ask sources for a small buffer so deduplication does not shrink results too much."""
         return min(max(limit * 3, limit), 100)
 
-    def _enrich_lead(self, lead: RawLead, query: SearchQuery, relevance_info: Optional[dict] = None) -> EnrichedLead:
+    def _enrich_lead(
+        self,
+        lead: RawLead,
+        query: SearchQuery,
+        relevance_info: Optional[dict] = None,
+        used_mock: bool = False,
+    ) -> EnrichedLead:
         working = lead
         if query.depth in {"normal", "deep"} and self._should_fetch_website(lead):
             working = self._merge_website_contacts(lead)
@@ -261,9 +285,9 @@ class SearchService:
         for unused_field in ("message", "offer_angle", "recommended_product", "pain_points"):
             data.pop(unused_field, None)
         data.setdefault("status", "new")
-        data["data_origin"] = "test" if working.source == "mock" else "real"
+        data["data_origin"] = "test" if used_mock else "real"
         data["best_contact"] = contact["value"]
-        data["contact_action"] = self._contact_action(working, contact["channel"])
+        data["contact_action"] = self._contact_action(working, contact["channel"], used_mock)
         data["contact_channel"] = contact["channel"]
         data["contact_value"] = contact["value"]
         data["contact_url"] = contact["url"]
@@ -272,12 +296,18 @@ class SearchService:
             data["relevance_reason"] = str(relevance_info.get("reason") or "")
         return EnrichedLead(**data)
 
-    def _enrich_lead_safe(self, lead: RawLead, query: SearchQuery, relevance_info: Optional[dict] = None) -> EnrichedLead:
+    def _enrich_lead_safe(
+        self,
+        lead: RawLead,
+        query: SearchQuery,
+        relevance_info: Optional[dict] = None,
+        used_mock: bool = False,
+    ) -> EnrichedLead:
         try:
-            return self._enrich_lead(lead, query, relevance_info)
+            return self._enrich_lead(lead, query, relevance_info, used_mock)
         except Exception as exc:
             self.logger.exception("Не вдалося збагатити лід %s: %s", lead.name, exc)
-            return self._fallback_enriched_lead(lead, exc, relevance_info)
+            return self._fallback_enriched_lead(lead, exc, relevance_info, used_mock)
 
     def _merge_website_contacts(self, lead: RawLead) -> RawLead:
         pages = self.website_fetcher.fetch_pages(lead.website or "")
@@ -296,7 +326,13 @@ class SearchService:
         data["metadata"] = metadata
         return RawLead(**data)
 
-    def _fallback_enriched_lead(self, lead: RawLead, exc: Exception, relevance_info: Optional[dict] = None) -> EnrichedLead:
+    def _fallback_enriched_lead(
+        self,
+        lead: RawLead,
+        exc: Exception,
+        relevance_info: Optional[dict] = None,
+        used_mock: bool = False,
+    ) -> EnrichedLead:
         contact = self._contact_details(lead)
         contactability = min(
             10,
@@ -307,9 +343,9 @@ class SearchService:
         )
         data = lead.to_dict()
         data.setdefault("status", "new")
-        data["data_origin"] = "test" if lead.source == "mock" else "real"
+        data["data_origin"] = "test" if used_mock else "real"
         data["best_contact"] = contact["value"]
-        data["contact_action"] = self._contact_action(lead, contact["channel"])
+        data["contact_action"] = self._contact_action(lead, contact["channel"], used_mock)
         data["contact_channel"] = contact["channel"]
         data["contact_value"] = contact["value"]
         data["contact_url"] = contact["url"]
@@ -366,8 +402,8 @@ class SearchService:
         return {"channel": "none", "value": "", "url": ""}
 
     @staticmethod
-    def _contact_action(lead: RawLead, channel: str) -> str:
-        if lead.source == "mock":
+    def _contact_action(lead: RawLead, channel: str, used_mock: bool = False) -> str:
+        if used_mock or lead.source == "mock":
             return "ТЕСТ: не контактувати"
         actions = {
             "phone": "Подзвонити",

@@ -29,6 +29,16 @@ class MockPipelineTests(unittest.TestCase):
             self.assertTrue(all("pain_points" not in lead.to_dict() for lead in result.leads))
             self.assertTrue(all(lead.contact_action == "ТЕСТ: не контактувати" for lead in result.leads))
 
+    def test_freelance_mock_leads_are_marked_as_test(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            query = SearchQuery(source="freelance", limit=2, depth="fast")
+            result = SearchService(export_service=ExportService(output_dir=tmp)).run(query)
+
+            self.assertTrue(result.used_mock)
+            self.assertTrue(result.exported)
+            self.assertTrue(all(lead.data_origin == "test" for lead in result.leads))
+            self.assertTrue(all(lead.contact_action == "ТЕСТ: не контактувати" for lead in result.leads))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,8 +1,0 @@
-2026-07-10 18:07:16 INFO [app.services.search_service] Знайдено сирих лідів: 5, джерело: mock
-2026-07-10 18:07:16 WARNING [app.sources.interest_source] SERPAPI_API_KEY не знайдено. Пошук по інтересах не виконано.
-2026-07-10 18:07:16 WARNING [app.sources.local_search_source] SERPAPI_API_KEY не знайдено. Локальний пошук не виконано.
-2026-07-10 18:07:16 WARNING [app.sources.specific_site_source] Не вказано сайт. Додай --site example.com або введи домен у меню.
-2026-07-10 18:07:16 WARNING [app.sources.google_maps_source] SERPAPI_API_KEY не знайдено. Реальний Google Maps пошук не виконано.
-2026-07-10 18:07:16 INFO [app.services.search_service] Знайдено сирих лідів: 0, джерело: google_maps
-2026-07-10 18:07:16 WARNING [app.sources.google_maps_source] SERPAPI_API_KEY не знайдено. Реальний Google Maps пошук не виконано.
-2026-07-10 18:07:16 INFO [app.integrations.website_fetcher] Сайт https://example.org обірвав відповідь, використовую частину HTML (37 bytes).
